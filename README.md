@@ -24,6 +24,10 @@ flowchart TB
     J["CT jellyfin<br/>GPU transcoding"]
     G["VM games<br/>Pelican + Wings"]
     M["CT media<br/>Caddy, media apps"]
+    subgraph LAB["Isolated lab bridge (no LAN access)"]
+      DC["VM Windows Server 2022<br/>AD DS, DNS, DHCP"]
+      WC["VM Windows 11 client<br/>domain-joined"]
+    end
   end
   R230["Proxmox: Dell PowerEdge R230<br/>backup node, iDRAC"]
   NET --> CF & TS
@@ -31,6 +35,7 @@ flowchart TB
   GW --- PC
   GW --> SW
   SW --> RYZEN & R230
+  DC --- WC
   RYZEN -. restic nightly .-> B2
   RYZEN -. restic nightly .-> R230
 ```
@@ -43,6 +48,7 @@ flowchart TB
 | Network | AT&T BGW320 gateway with DHCP reservations and static server IPs. NETGEAR GS108PEv3 managed switch. Samba share mapped as a network drive on Windows. |
 | Access & security | Tailscale with an ACL policy, tags, a subnet route and split DNS. Cloudflare Tunnel plus Cloudflare Access (one-time PIN) on admin pages. Caddy with Let's Encrypt certificates via DNS challenge. Services bound to localhost or the LAN unless they need to be public. Secrets kept in permission-restricted env files, never in git. |
 | Backups & monitoring | restic to Backblaze B2 and the R230 on nightly systemd timers. Game saves are paused and flushed before each copy; restores are checksum-tested. Discord alerts for crashes and out-of-memory kills. |
+| Windows / Active Directory | Windows Server 2022 domain controller (AD DS, DNS, DHCP) and a domain-joined Windows 11 client on an isolated Proxmox bridge with no physical port, so lab DHCP can never reach the home LAN. OUs, security groups and GPOs (password and lockout policy, a drive mapped by group, a locked-down student desktop), plus a PowerShell script that bulk-creates users from a CSV. Both VMs are started only when needed. |
 | Services | Docker Compose stacks and systemd units: Jellyfin, Navidrome, Sonarr/Radarr/Prowlarr, Pelican game panel, my Discord bot and server dashboard. |
 
 ## Troubleshooting log
@@ -72,6 +78,25 @@ flowchart TB
 - **Cause:** the host had a stale SSH host key for the VM, so the job couldn't connect.
 - **Fix:** checked the VM's real key through the Proxmox guest agent before trusting it, replaced the stale entry, and confirmed the next run.
 
+### 6. Domain join failed even though DNS resolved the domain
+- **Symptom:** the Windows 11 client got a DHCP lease, resolved the domain name, and could reach the domain controller's ports, but joining failed with "the specified domain either does not exist or could not be contacted".
+- **Cause:** the domain controller never registered its own host (A) record. The SRV records the client uses to locate a DC pointed at a name that didn't resolve.
+- **Fix:** added the A record and re-registered DNS (`ipconfig /registerdns`); the setup script now checks for it.
+
+### 7. Drive-map GPO applied but the drive never appeared
+- **Symptom:** `gpresult` listed the policy as applied, yet no drive showed up. The Application log had Group Policy error 8194, "the system cannot find the path specified".
+- **Cause:** I pushed the script through the hypervisor's guest-agent API, which collapsed every doubled backslash (the UNC prefix) into a single one, so the preference file was written to a stray local folder instead of SYSVOL and the share path inside it was wrong.
+- **Fix:** write to the local SYSVOL path, build the UNC path from character codes, and copy scripts base64-encoded. After a fresh logon the drive appeared.
+
+### 8. New OU rejected: "name already in use"
+- **Symptom:** creating an OU called Computers failed.
+- **Cause:** it collides with the built-in Computers container.
+- **Fix:** named it Workstations and redirected new computer accounts there with `redircmp`.
+
+### 9. Unattended Windows install rejected its answer file
+- **Symptom:** setup stopped with "a component or setting specified in the answer file does not exist", after an earlier "cannot find the license terms" error.
+- **Cause:** an empty product-key element, then OOBE settings that Windows Server doesn't accept.
+- **Fix:** removed the product key and trimmed the OOBE block to settings the schema accepts; the Windows 11 client's first-run screens are skipped with a registry flag.
+
 ## Next up
-- Windows Server Active Directory lab: AD DS, DNS, DHCP, OUs, Group Policy, and a PowerShell bulk user-onboarding script.
 - GLPI ticketing system for Tier 1 practice: triage, priorities and SLAs, resolution notes.
