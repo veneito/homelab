@@ -49,7 +49,7 @@ flowchart TB
 | Access & security | Tailscale with an ACL policy, tags, a subnet route and split DNS. Cloudflare Tunnel plus Cloudflare Access (one-time PIN) on admin pages. Caddy with Let's Encrypt certificates via DNS challenge. Services bound to localhost or the LAN unless they need to be public. Secrets kept in permission-restricted env files, never in git. |
 | Backups & monitoring | restic to Backblaze B2 and the R230 on nightly systemd timers. Game saves are paused and flushed before each copy; restores are checksum-tested. Discord alerts for crashes and out-of-memory kills. |
 | Windows / Active Directory | Windows Server 2022 domain controller (AD DS, DNS, DHCP) and a domain-joined Windows 11 client on an isolated Proxmox bridge with no physical port, so lab DHCP can never reach the home LAN. OUs, security groups and GPOs (password and lockout policy, a drive mapped by group, a locked-down student desktop), plus a PowerShell script that bulk-creates users from a CSV. Both VMs are started only when needed. |
-| Services | Docker Compose stacks and systemd units: Jellyfin, Navidrome, Sonarr/Radarr/Prowlarr, Pelican game panel, my Discord bot and server dashboard, and a self-hosted Discord presence card for my GitHub profile (public, locked to my own account). |
+| Services | Docker Compose stacks and systemd units: Jellyfin, Navidrome, Sonarr/Radarr/Prowlarr, Pelican game panel, my Discord bot and server dashboard, and a self-hosted Discord presence card for my GitHub profile (public, locked to my own account). Maloja for self-hosted scrobbling, and a portable music player running my fork of its open-source launcher: hands-free Wi-Fi sync from the server (a 15-minute timer finds the player on the LAN), scrobbles with album info straight to Maloja, offline plays queued until Wi-Fi returns. |
 
 ## Troubleshooting log
 
@@ -97,6 +97,11 @@ flowchart TB
 - **Symptom:** setup stopped with "a component or setting specified in the answer file does not exist", after an earlier "cannot find the license terms" error.
 - **Cause:** an empty product-key element, then OOBE settings that Windows Server doesn't accept.
 - **Fix:** removed the product key and trimmed the OOBE block to settings the schema accepts; the Windows 11 client's first-run screens are skipped with a registry flag.
+
+### 10. Music player's storage kept corrupting, then went read-only
+- **Symptom:** an Android-based music player lost files and long file names after reboots (short names like `SARAUN~4.OGG`, cross-linked clusters), folders started aliasing each other, and finally every upload to it failed.
+- **Cause:** the player's custom launcher has a storage "self-healing" watchdog. It checked the SD slot for a FUSE service that this Android 4.2 build doesn't have, so it never saw the slot as ready and, every 30 seconds, ran `fsck -y` on the block device it assumed was the SD card. On this hardware that device is the internal music storage, so it was repairing a mounted, in-use FAT filesystem until the kernel remounted it read-only.
+- **Fix:** found it from the launcher's own log line, then read the watchdog code in my fork. Without the FUSE service a normal mount now counts as ready, and the repair only runs on a device that isn't in `/proc/mounts` (checked by both device path and major:minor). Repaired the disk offline with `chkdsk /f` and re-synced the music. No repair attempts since, where there used to be one every 30 seconds.
 
 ## Next up
 - GLPI ticketing system for Tier 1 practice: triage, priorities and SLAs, resolution notes.
