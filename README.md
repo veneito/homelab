@@ -19,8 +19,9 @@ flowchart TB
   PC["Windows PC<br/>Samba share as a drive"]
   SW["NETGEAR GS108PEv3<br/>managed switch"]
   B2[("Backblaze B2<br/>offsite backups")]
+  SONO["Sonosphere<br/>scrobble mirror"]
   subgraph RYZEN["Proxmox: Ryzen 5 5600G (main)"]
-    S["CT services<br/>web apps, bots, dashboard"]
+    S["CT services<br/>web apps, bots, dashboard,<br/>Maloja + multi-scrobbler"]
     J["CT jellyfin<br/>GPU transcoding"]
     G["VM games<br/>Pelican + Wings"]
     M["CT media<br/>Caddy, media apps"]
@@ -38,6 +39,7 @@ flowchart TB
   DC --- WC
   RYZEN -. restic nightly .-> B2
   RYZEN -. restic nightly .-> R230
+  S -. scrobbles .-> SONO
 ```
 
 ## Stack
