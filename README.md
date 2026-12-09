@@ -24,7 +24,8 @@ flowchart TB
     S["CT services<br/>web apps, bots, dashboard,<br/>Maloja + multi-scrobbler"]
     J["CT jellyfin<br/>GPU transcoding"]
     G["VM games<br/>Pelican + Wings"]
-    M["CT media<br/>Caddy, media apps"]
+    M["CT media<br/>Caddy, Pocket ID, media apps"]
+    CI["CT CI controller +<br/>on-demand KVM build runner"]
     subgraph LAB["Isolated lab bridge (no LAN access)"]
       DC["VM Windows Server 2022<br/>AD DS, DNS, DHCP"]
       WC["VM Windows 11 client<br/>domain-joined"]
@@ -48,10 +49,11 @@ flowchart TB
 |---|---|
 | Virtualization | Proxmox VE on a Ryzen 5 5600G (main) and a Dell PowerEdge R230 with iDRAC (backup node). Unprivileged Debian LXC containers and KVM VMs. GPU passthrough (VAAPI) for Jellyfin transcoding. |
 | Network | AT&T BGW320 gateway with DHCP reservations and static server IPs. NETGEAR GS108PEv3 managed switch. Samba share mapped as a network drive on Windows. |
-| Access & security | Tailscale with an ACL policy, tags, a subnet route and split DNS. Cloudflare Tunnel plus Cloudflare Access (one-time PIN) on admin pages. Caddy with Let's Encrypt certificates via DNS challenge. Services bound to localhost or the LAN unless they need to be public. Secrets kept in permission-restricted env files, never in git. |
-| Backups & monitoring | restic to Backblaze B2 and the R230 on nightly systemd timers. Game saves are paused and flushed before each copy; restores are checksum-tested. Discord alerts for crashes and out-of-memory kills, and when YouTube Music scrobbling goes quiet for 3 days (its login cookie expires silently). |
+| Access & security | Tailscale with an ACL policy, tags, a subnet route and split DNS. Pocket ID for passkey-only OIDC single sign-on across Proxmox, Jellyfin and the game panel. Cloudflare Tunnel plus Cloudflare Access (one-time PIN) on public admin pages. Caddy with Let's Encrypt certificates via DNS challenge. Services bound to localhost or the LAN unless they need to be public. Secrets kept in permission-restricted env files, never in git. |
+| Backups & monitoring | restic to Backblaze B2 (per-host keys without delete permissions) and an append-only REST server on the R230 on nightly systemd timers, pruned weekly from the backup node. Game saves are paused and flushed before each copy; restores are checksum-tested. Discord alerts for SMART disk warnings, game crashes, out-of-memory kills, finished CI builds, and when YouTube Music scrobbling goes quiet for 3 days (its login cookie expires silently). |
 | Windows / Active Directory | Windows Server 2022 domain controller (AD DS, DNS, DHCP) and a domain-joined Windows 11 client on an isolated Proxmox bridge with no physical port, so lab DHCP can never reach the home LAN. OUs, security groups and GPOs (password and lockout policy, a drive mapped by group, a locked-down student desktop), plus a PowerShell script that bulk-creates users from a CSV. Both VMs are started only when needed. |
-| Services | Docker Compose stacks and systemd units: Jellyfin, Navidrome, Sonarr/Radarr/Prowlarr, Pelican game panel, my Discord bot and server dashboard, and a self-hosted Discord presence card for my GitHub profile (public, locked to my own account). Maloja for self-hosted scrobbling, mirrored to Sonosphere: multi-scrobbler handles YouTube Music, and a 5-minute forwarder sends everything else from Maloja (full history moved over by a one-off import), and a portable music player running my fork of its open-source launcher: hands-free Wi-Fi sync from the server (a 15-minute timer finds the player on the LAN), scrobbles with album info straight to Maloja, offline plays queued until Wi-Fi returns. Vaultwarden as my password manager (moved off 1Password): Bitwarden apps and browser extensions on every device, reachable only over Tailscale HTTPS, sign-ups closed, and the vault database copied safely into the nightly restic backups. |
+| CI & build runners | Lightweight controller container polling the GitLab API to wake an isolated, on-demand KVM Docker build VM via a least-privilege Proxmox API token (scoped strictly to the build pool's power management), power it back off after 15 idle minutes, and post finished job results to Discord. |
+| Services | Docker Compose stacks and systemd units: Pocket ID, Jellyfin, Navidrome, Sonarr/Radarr/Prowlarr/Seerr, Pelican game panel, my Discord bot and server dashboard, and a self-hosted Discord presence card for my GitHub profile (public, locked to my own account). Maloja for self-hosted scrobbling, mirrored to Sonosphere: multi-scrobbler handles YouTube Music, and a 5-minute forwarder sends everything else from Maloja (full history moved over by a one-off import), and a portable music player running my fork of its open-source launcher: hands-free Wi-Fi sync from the server (a 15-minute timer finds the player on the LAN), scrobbles with album info straight to Maloja, offline plays queued until Wi-Fi returns. |
 
 ## Troubleshooting log
 
