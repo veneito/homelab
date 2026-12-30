@@ -25,6 +25,7 @@ flowchart TB
     J["CT jellyfin<br/>GPU transcoding"]
     G["VM games<br/>Pelican + Wings"]
     M["CT media<br/>Caddy, Pocket ID, media apps"]
+    R["CT romm<br/>retro game library"]
     CI["CT CI controller +<br/>on-demand KVM build runner"]
     subgraph LAB["Isolated lab bridge (no LAN access)"]
       DC["VM Windows Server 2022<br/>AD DS, DNS, DHCP"]
@@ -53,7 +54,7 @@ flowchart TB
 | Backups & monitoring | restic to Backblaze B2 (per-host keys without delete permissions) and an append-only REST server on the R230 on nightly systemd timers, pruned weekly from the backup node. Game saves are paused and flushed before each copy; restores are checksum-tested. Discord alerts for SMART disk warnings, game crashes, out-of-memory kills, finished CI builds, and when YouTube Music scrobbling goes quiet for 3 days (its login cookie expires silently). |
 | Windows / Active Directory | Windows Server 2022 domain controller (AD DS, DNS, DHCP) and a domain-joined Windows 11 client on an isolated Proxmox bridge with no physical port, so lab DHCP can never reach the home LAN. OUs, security groups and GPOs (password and lockout policy, a drive mapped by group, a locked-down student desktop), plus a PowerShell script that bulk-creates users from a CSV. Both VMs are started only when needed. |
 | CI & build runners | Lightweight controller container polling the GitLab API to wake an isolated, on-demand KVM Docker build VM via a least-privilege Proxmox API token (scoped strictly to the build pool's power management), power it back off after 15 idle minutes, and post finished job results to Discord. |
-| Services | Docker Compose stacks and systemd units: Pocket ID, Jellyfin, Navidrome, Sonarr/Radarr/Prowlarr/Seerr, Pelican game panel, my Discord bot and server dashboard, and a self-hosted Discord presence card for my GitHub profile (public, locked to my own account), and a hub with static project sites for my Engage and Nintendogs + Cats recomps (one Caddy container, shared themeable stylesheet, releases and docs pulled live from the GitLab API in the browser). Maloja for self-hosted scrobbling, mirrored to Sonosphere: multi-scrobbler handles YouTube Music, and a 5-minute forwarder sends everything else from Maloja (full history moved over by a one-off import), and a portable music player running my fork of its open-source launcher: hands-free Wi-Fi sync from the server (a 15-minute timer finds the player on the LAN), scrobbles with album info straight to Maloja, offline plays queued until Wi-Fi returns. |
+| Services | Docker Compose stacks and systemd units: Pocket ID, Jellyfin, Navidrome, Sonarr/Radarr/Prowlarr/Seerr, RomM retro game library, Pelican game panel, my Discord bot and server dashboard, and a self-hosted Discord presence card for my GitHub profile (public, locked to my own account), and a hub with static project sites for my Engage and Nintendogs + Cats recomps (one Caddy container, shared themeable stylesheet, releases and docs pulled live from the GitLab API in the browser). Maloja for self-hosted scrobbling, mirrored to Sonosphere: multi-scrobbler handles YouTube Music, and a 5-minute forwarder sends everything else from Maloja (full history moved over by a one-off import), and a portable music player running my fork of its open-source launcher: hands-free Wi-Fi sync from the server (a 15-minute timer finds the player on the LAN), scrobbles with album info straight to Maloja, offline plays queued until Wi-Fi returns. |
 
 ## Troubleshooting log
 
@@ -111,6 +112,11 @@ flowchart TB
 - **Symptom:** after adding Sonosphere as a second target in multi-scrobbler and importing the full history, YouTube Music plays showed up there but plays from the portable player and the phone's music app didn't.
 - **Cause:** those players scrobble straight to Maloja. Multi-scrobbler only watches YouTube Music, so it never sees them and has nothing to relay.
 - **Fix:** turned the import script into a forwarder on a 5-minute cron. It sends Maloja plays to Sonosphere's ListenBrainz-compatible API, skips the ones multi-scrobbler already sent (to avoid doubles), and remembers a week of sent plays so offline-queued plays that sync late still go through. Checked one play from each source on both services.
+
+### 12. Scrobble server silently swelled to 4.2 GB of RAM
+- **Symptom:** host memory climbed to 42%, and a process check showed the self-hosted scrobble container alone holding 4.2 GB of RAM even though its entire database and artwork folder on disk was 100 MB.
+- **Cause:** my dashboard's 10-second health check (plus a 1-minute alert script) probed `/`, which renders the full Jinja stats homepage. Every incoming scrobble invalidated 360+ database cache entries, so the very next health probe forced a 1.5-second full homepage rebuild; over a month (~250,000 renders on Alpine Linux `musl` Python with no container memory cap), heap fragmentation and in-memory caches ballooned without returning pages to the kernel.
+- **Fix:** switched the health probe to the lightweight `/apis/mlj_1/test` JSON endpoint (`<1 ms`, no template or cache work) and added a `512m` container memory limit. The container settled at ~105 MB and host RAM dropped immediately from 42% to 29%.
 
 ## Next up
 - GLPI ticketing system for Tier 1 practice: triage, priorities and SLAs, resolution notes.
